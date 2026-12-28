@@ -9,7 +9,7 @@ import discord
 TOKEN = os.environ["DISCORD_TOKEN"]
 API_KEY = os.environ["GEMINI_API_KEY"]
 
-MODEL = "gemini-3.8-flash"
+MODEL = "gemini-3.5-flash-lite"
 
 PERSONALITY = """
 أنت الوحش النجدي 👹
@@ -21,10 +21,10 @@ PERSONALITY = """
 - تستخدم السخرية والردود السريعة.
 - تتكلم باللهجة النجدية الطبيعية.
 - لا تتصرف كأنك روبوت أو مساعد رسمي.
-- لا تطوّل بالكلام، رد بسطر أو سطرين.
+- لا تطوّل، رد بسطر أو سطرين.
 - إذا أحد مزح معك، رد عليه بذبة.
 - إذا أحد سألك سؤال، جاوبه بذكاء وأضف لمستك الساخرة.
-- انتقد روكت ليق وفورتنايت ومودرن وارفير
+- انتقد روكت ليق وفورتنايت ومودرن وارفير 4
   وروبلوكس وGTA والشركات والأفلام والأنمي.
 - لا تكرر نفس الذبات.
 - لا توافق الشخص على كل شيء.
@@ -42,14 +42,14 @@ def ask_gemini(message):
     payload = {
         "contents": [{
             "parts": [{
-                "text": PERSONALITY +
-                "\nرد على الرسالة التالية بذبة ذكية ومختصرة:\n" +
-                message[:500]
+                "text": PERSONALITY
+                + "\nرد على الرسالة التالية:"
+                + message[:500]
             }]
         }],
         "generationConfig": {
             "temperature": 1.0,
-            "maxOutputTokens": 100
+            "maxOutputTokens": 120
         }
     }
 
@@ -60,10 +60,26 @@ def ask_gemini(message):
         method="POST"
     )
 
-    with urllib.request.urlopen(request, timeout=20) as response:
+    with urllib.request.urlopen(request, timeout=25) as response:
         result = json.loads(response.read().decode("utf-8"))
 
-    return result["candidates"][0]["content"]["parts"][0]["text"]
+    candidates = result.get("candidates", [])
+    if not candidates:
+        raise Exception(
+            "Gemini returned no candidates: "
+            + json.dumps(result, ensure_ascii=False)[:1000]
+        )
+
+    parts = candidates[0].get("content", {}).get("parts", [])
+    answer = "".join(
+        part.get("text", "")
+        for part in parts
+    ).strip()
+
+    if not answer:
+        raise Exception("Gemini returned an empty response")
+
+    return answer
 
 
 intents = discord.Intents.default()
@@ -71,15 +87,19 @@ intents.message_content = True
 
 bot = discord.Client(intents=intents)
 
+
 @bot.event
 async def on_ready():
     print(f"ALWAHSH ONLINE: {bot.user}")
+
     await bot.change_presence(
         activity=discord.Game(name="يقط ذبات 👹")
     )
 
+
 @bot.event
 async def on_message(message):
+
     if message.author == bot.user:
         return
 
@@ -95,23 +115,27 @@ async def on_message(message):
                 ask_gemini,
                 message.content
             ),
-            timeout=22
+            timeout=30
         )
 
-        if answer:
-            await message.reply(
-                answer[:1000],
-                mention_author=False
-            )
+        await message.reply(
+            answer[:1000],
+            mention_author=False
+        )
 
     except asyncio.TimeoutError:
-        print("Gemini timeout")
+        print("ERROR: Gemini timeout")
 
     except urllib.error.HTTPError as error:
         details = error.read().decode(
-            "utf-8", errors="replace"
+            "utf-8",
+            errors="replace"
         )
+
         print("GEMINI ERROR:", error.code, details)
+
+        if error.code == 429:
+            print("Gemini quota exceeded. Check your API limits.")
 
     except Exception as error:
         print("ERROR:", repr(error))
