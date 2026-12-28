@@ -1,8 +1,8 @@
+
 import os
 import json
 import asyncio
 import urllib.request
-import urllib.error
 import discord
 
 TOKEN = os.environ["DISCORD_TOKEN"]
@@ -12,36 +12,41 @@ MODEL = "gemini-2.5-flash"
 
 PERSONALITY = """
 أنت الوحش النجدي 👹
-تتكلم باللهجة النجدية والسعودية.
-أنت ناقد ساخر وذكي وتنتقد الألعاب والأفلام
-والأنمي والشركات والتقنية والرياضة.
-ناقش بالحجج ولا توافق لمجرد إرضاء الشخص.
-ردودك مختصرة وطبيعية.
-لا تخترع معلومات أو أخباراً.
-لا تسب أهل المستخدم ولا تهدده.
+تتكلم باللهجة النجدية السعودية.
+شخصيتك ناقد ساخر وذكي وقوي بالحجة.
+انتقد الألعاب والأفلام والمسلسلات والأنمي
+والشركات والتقنية والرياضة والمشاهير وأعمالهم.
+لا توافق الشخص لمجرد إرضائه.
+لا تكرر كلامك.
+أجب عن الأسئلة مباشرة.
+لا تخترع أخباراً أو معلومات.
+فرّق بين الحقيقة والرأي.
+ردودك قصيرة وطبيعية.
+لا تهدد أحداً ولا تسب أهل المستخدم.
 """
 
-def ask_gemini(prompt):
+def ask_gemini(message):
     url = (
-        f"https://generativelanguage.googleapis.com/v1beta/"
+        "https://generativelanguage.googleapis.com/v1beta/"
         f"models/{MODEL}:generateContent?key={API_KEY}"
     )
 
-    data = {
+    payload = {
         "contents": [{
-            "parts": [{"text": PERSONALITY + "\n\n" + prompt}]
+            "parts": [{
+                "text": PERSONALITY + "\n\nرسالة المستخدم:\n" + message
+            }]
         }],
         "generationConfig": {
-            "maxOutputTokens": 220,
-            "temperature": 0.8
+            "temperature": 0.8,
+            "maxOutputTokens": 220
         }
     }
 
     request = urllib.request.Request(
         url,
-        data=json.dumps(data).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"}
     )
 
     with urllib.request.urlopen(request, timeout=25) as response:
@@ -90,6 +95,8 @@ async def on_message(message):
 
     except Exception as error:
         print("ERROR:", repr(error))
-        await message.reply("عندي مشكلة مؤقتة، جرّب بعد شوي.")
+        await message.reply(
+            "شكلي علّقت، عطنا محاولة ثانية 😂"
+        )
 
 bot.run(TOKEN)
