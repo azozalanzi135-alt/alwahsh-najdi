@@ -9,7 +9,7 @@ import discord
 TOKEN = os.environ["DISCORD_TOKEN"]
 API_KEY = os.environ["GEMINI_API_KEY"]
 
-MODEL = "gemini-2.0-flash"
+MODEL = "gemini-3.8-flash"
 
 PERSONALITY = """
 أنت الوحش النجدي 👹
@@ -40,7 +40,7 @@ def ask_gemini(message):
     payload = {
         "contents": [{
             "parts": [{
-                "text": PERSONALITY + "\n\n" + message
+                "text": PERSONALITY + "\n\nرسالة المستخدم:\n" + message
             }]
         }],
         "generationConfig": {
@@ -71,7 +71,6 @@ bot = discord.Client(intents=intents)
 @bot.event
 async def on_ready():
     print(f"ALWAHSH ONLINE: {bot.user}")
-
     await bot.change_presence(
         activity=discord.Game(name="ينتقد العالم 👹")
     )
@@ -79,7 +78,6 @@ async def on_ready():
 
 @bot.event
 async def on_message(message):
-
     if message.author == bot.user:
         return
 
@@ -91,7 +89,6 @@ async def on_message(message):
 
     try:
         async with message.channel.typing():
-
             answer = await asyncio.wait_for(
                 asyncio.to_thread(
                     ask_gemini,
@@ -118,7 +115,7 @@ async def on_message(message):
 
     except Exception as error:
         print("ERROR:", repr(error))
-        await message.reply("واجهت مشكلة، برجع لك بعد شوي.")
+        await message.reply("واجهت مشكلة مؤقتة، برجع لك.")
 
 
 bot.run(TOKEN)
