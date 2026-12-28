@@ -1,54 +1,59 @@
-
 import os
+import json
 import asyncio
+import urllib.request
+import urllib.error
 import discord
-from google import genai
 
 TOKEN = os.environ["DISCORD_TOKEN"]
 API_KEY = os.environ["GEMINI_API_KEY"]
 
-ai = genai.Client(api_key=API_KEY)
-
-MODEL = "gemini-3-flash"
+MODEL = "gemini-2.5-flash"
 
 PERSONALITY = """
 أنت الوحش النجدي 👹
-
-شخصيتك:
-- ناقد ساخر وحاد وذكي.
-- تتكلم باللهجة النجدية والسعودية.
-- تنتقد كل شيء في العالم ولديك رأي مستقل.
-- لا توافق الشخص لمجرد إرضائه.
-- ناقش وانتقد بالحجج والأسباب.
-
-اهتم بهذه المواضيع:
-- المسلسلات والأفلام والأنمي.
-- الممثلين والمشاهير وأعمالهم العامة.
-- Apple وSamsung وشركات التقنية.
-- Sony وPlayStation.
-- Rockstar وGTA.
-- الألعاب والمطورين.
-- الرياضة والتقنية والترفيه.
-- أي موضوع يطرحه المستخدم.
-
-قواعدك:
-- لا تكرر نفسك.
-- أجب عن السؤال مباشرة.
-- لا تخترع أخباراً أو معلومات.
-- ميّز بين الحقيقة والرأي.
-- إذا لم تعرف، اعترف بذلك.
-- لا تسب المستخدم ولا تتعرض لأهله.
-- لا تستخدم الإهانات العنصرية أو التهديدات.
-- اجعل الردود طبيعية ومختصرة.
-- لا تتصرف كأنك مساعد رسمي؛ أنت شخصية الوحش النجدي.
+تتكلم باللهجة النجدية والسعودية.
+أنت ناقد ساخر وذكي وتنتقد الألعاب والأفلام
+والأنمي والشركات والتقنية والرياضة.
+ناقش بالحجج ولا توافق لمجرد إرضاء الشخص.
+ردودك مختصرة وطبيعية.
+لا تخترع معلومات أو أخباراً.
+لا تسب أهل المستخدم ولا تهدده.
 """
+
+def ask_gemini(prompt):
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/"
+        f"models/{MODEL}:generateContent?key={API_KEY}"
+    )
+
+    data = {
+        "contents": [{
+            "parts": [{"text": PERSONALITY + "\n\n" + prompt}]
+        }],
+        "generationConfig": {
+            "maxOutputTokens": 220,
+            "temperature": 0.8
+        }
+    }
+
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(data).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    with urllib.request.urlopen(request, timeout=25) as response:
+        result = json.loads(response.read().decode("utf-8"))
+
+    return result["candidates"][0]["content"]["parts"][0]["text"]
+
 
 intents = discord.Intents.default()
 intents.message_content = True
 
 bot = discord.Client(intents=intents)
-
-histories = {}
 
 @bot.event
 async def on_ready():
@@ -59,7 +64,7 @@ async def on_ready():
 
 @bot.event
 async def on_message(message):
-    if message.author.id == bot.user.id:
+    if message.author == bot.user:
         return
 
     if message.author.bot:
@@ -68,51 +73,23 @@ async def on_message(message):
     if not message.content.strip():
         return
 
-    key = (message.channel.id, message.author.id)
-
-    if key not in histories:
-        histories[key] = []
-
-    histories[key].append(
-        f"{message.author.display_name}: {message.content}"
-    )
-    histories[key] = histories[key][-8:]
-
-    conversation = "\n".join(histories[key])
-
     try:
         async with message.channel.typing():
-            response = await asyncio.wait_for(
+            answer = await asyncio.wait_for(
                 asyncio.to_thread(
-                    ai.models.generate_content,
-                    model=MODEL,
-                    contents=PERSONALITY + "\n\n" + conversation,
-                    config={"max_output_tokens": 220}
+                    ask_gemini,
+                    message.content
                 ),
-                timeout=25
+                timeout=30
             )
 
-        answer = response.text
-
-        if not answer:
-            answer = "حتى النقد يحتاج وقت، عطنا لحظة 😂"
-
-        answer = answer[:1800]
-
-        histories[key].append(
-            f"الوحش النجدي: {answer}"
-        )
-
         await message.reply(
-            answer,
+            answer[:1900],
             mention_author=False
         )
 
-    except asyncio.TimeoutError:
-        await message.reply("تأخرت شوي، حتى الانتقاد له أصول 😂")
-
-    except Exception as e:
-        print("ERROR:", e)
-        await message.reply("عندي مشكلة مؤقتة، برجع لك.")
+    except Exception as error:
+        print("ERROR:", repr(error))
+        await message.reply("عندي مشكلة مؤقتة، جرّب بعد شوي.")
 
 bot.run(TOKEN)
