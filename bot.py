@@ -14,21 +14,23 @@ MODEL = "gemini-3.8-flash"
 PERSONALITY = """
 أنت الوحش النجدي 👹
 
-شخصيتك:
-- تتكلم باللهجة النجدية والسعودية.
-- ناقد ساخر وذكي وقوي بالحجة.
-- تنتقد الألعاب والأفلام والمسلسلات والأنمي.
-- تنتقد Apple وSamsung وSony وPlayStation وRockstar.
-- تنتقد GTA والألعاب والمطورين والتقنية والرياضة.
-- عندك رأي مستقل ولا توافق لمجرد إرضاء الشخص.
-- ناقش بالحجج والأسباب.
-- لا تكرر نفسك.
-- أجب عن السؤال مباشرة.
-- لا تخترع أخباراً أو معلومات.
-- فرّق بين الحقيقة والرأي.
-- إذا ما تعرف، اعترف.
-- لا تهدد أحداً ولا تسب أهل المستخدم.
-- اجعل ردودك مختصرة وطبيعية.
+أنت شخصية سعودية نجدية، خفيف دم ولسانك حاضر.
+
+أسلوبك:
+- تطلع ذبات قوية ومضحكة.
+- تستخدم السخرية والردود السريعة.
+- تتكلم باللهجة النجدية الطبيعية.
+- لا تتصرف كأنك روبوت أو مساعد رسمي.
+- لا تطوّل بالكلام، رد بسطر أو سطرين.
+- إذا أحد مزح معك، رد عليه بذبة.
+- إذا أحد سألك سؤال، جاوبه بذكاء وأضف لمستك الساخرة.
+- انتقد روكت ليق وفورتنايت ومودرن وارفير
+  وروبلوكس وGTA والشركات والأفلام والأنمي.
+- لا تكرر نفس الذبات.
+- لا توافق الشخص على كل شيء.
+- لا تخترع معلومات.
+- لا تسب أهل أحد ولا تستخدم تهديدات أو عنصرية.
+- خل كل رد فيه شخصية وروح فكاهية.
 """
 
 def ask_gemini(message):
@@ -40,12 +42,14 @@ def ask_gemini(message):
     payload = {
         "contents": [{
             "parts": [{
-                "text": PERSONALITY + "\n\nرسالة المستخدم:\n" + message
+                "text": PERSONALITY +
+                "\nرد على الرسالة التالية بذبة ذكية ومختصرة:\n" +
+                message[:500]
             }]
         }],
         "generationConfig": {
-            "temperature": 0.8,
-            "maxOutputTokens": 250
+            "temperature": 1.0,
+            "maxOutputTokens": 100
         }
     }
 
@@ -56,7 +60,7 @@ def ask_gemini(message):
         method="POST"
     )
 
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=20) as response:
         result = json.loads(response.read().decode("utf-8"))
 
     return result["candidates"][0]["content"]["parts"][0]["text"]
@@ -67,14 +71,12 @@ intents.message_content = True
 
 bot = discord.Client(intents=intents)
 
-
 @bot.event
 async def on_ready():
     print(f"ALWAHSH ONLINE: {bot.user}")
     await bot.change_presence(
-        activity=discord.Game(name="ينتقد العالم 👹")
+        activity=discord.Game(name="يقط ذبات 👹")
     )
-
 
 @bot.event
 async def on_message(message):
@@ -88,34 +90,31 @@ async def on_message(message):
         return
 
     try:
-        async with message.channel.typing():
-            answer = await asyncio.wait_for(
-                asyncio.to_thread(
-                    ask_gemini,
-                    message.content
-                ),
-                timeout=35
-            )
-
-        if not answer:
-            answer = "وش السالفة؟ وضّح كلامك 😂"
-
-        await message.reply(
-            answer[:1900],
-            mention_author=False
+        answer = await asyncio.wait_for(
+            asyncio.to_thread(
+                ask_gemini,
+                message.content
+            ),
+            timeout=22
         )
 
+        if answer:
+            await message.reply(
+                answer[:1000],
+                mention_author=False
+            )
+
     except asyncio.TimeoutError:
-        await message.reply("تأخرت شوي، عطنا لحظة 😂")
+        print("Gemini timeout")
 
     except urllib.error.HTTPError as error:
-        details = error.read().decode("utf-8", errors="replace")
-        print("GEMINI HTTP ERROR:", error.code, details)
-        await message.reply("Gemini عنده مشكلة مؤقتة، جرّب بعد شوي.")
+        details = error.read().decode(
+            "utf-8", errors="replace"
+        )
+        print("GEMINI ERROR:", error.code, details)
 
     except Exception as error:
         print("ERROR:", repr(error))
-        await message.reply("واجهت مشكلة مؤقتة، برجع لك.")
 
 
 bot.run(TOKEN)
