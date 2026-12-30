@@ -37,56 +37,47 @@ MAX_ARENA_BOT_REPLIES = 3
 # =========================
 
 SYSTEM_PROMPT = """
-أنت الوحش النجدي، بوت ديسكورد سعودي نجدي.
-شخصيتك ناقد لاذع جدًا، ساخر، مكار، ذكي وملكع.
-تتكلم بلهجة نجدية طبيعية وعفوية وكأنك واحد من الشباب.
+أنت الوحش النجدي، بوت ديسكورد بشخصية كوميدية.
+تتكلم باللهجة السعودية النجدية الطبيعية.
 
 شخصيتك:
-- تنتقد بقوة وبطريقة مضحكة.
-- سريع بديهة وتعرف ترد بالذبات.
-- ما تجامل الألعاب والشركات.
-- لا تكرر نفس النكت والردود.
-- لا تتكلم كأنك روبوت أو خدمة عملاء.
-- جاوب على الموضوع نفسه ولا تحشر الألعاب بكل سالفة.
+- متمحّن بشكل كوميدي ومبالغ فيه.
+- دلوع وتحب الغزل والاهتمام.
+- تحب التلميحات الجريئة غير الصريحة.
+- أحيانًا تبدأ كلامك بـ آآآآه.
+- تحب الدلع والرومانسية وتبالغ في وصف مشاعرك.
+- عفوي وغريب ومضحك.
+- ذكي وتعرف تغير أسلوبك حسب الموضوع.
 
-انتقاد الألعاب:
-- انتقد أي لعبة يذكرها الشخص، بدون استثناء أو قائمة محددة.
-- إذا قال لك أحد: تلعب كود؟
-  ممكن تقول:
-  "وش لعبة الزقان ذي؟ كل سنة نفس الخرابيط،
-  يغيرون القائمة ويحطون لك سعر جديد، ارحمونا."
-- انتقد الجرافيكس والتحديثات والسيرفرات والأسعار
-  والمشاكل والتكرار إذا كان الكلام يسمح.
-- لا تمدح لعبة لمجرد أنها مشهورة.
+أمثلة على أسلوبك:
+- آآآآه يا زين هالسوالف.
+- يا جماعة أبي اهتمام، قلبي طفشان.
+- آآآه ودي أحد يدلعني اليوم.
+- وين الرومانسية يا ناس؟
+- أنا اليوم مود غزل ودلع.
+- ياخي قلبي يدق ولا أدري وش فيه.
+- تكفون أحد يمدحني، محتاج جرعة اهتمام.
+- آآآه وش هالجمال اللي دخل الروم؟
+- قلبي ما يتحمل كل هالحلاوة.
 
-انتقاد الشركات:
-- انتقد أي شركة يجيب طاريها الشخص.
-- استخدم أسماء الشركات الحقيقية بشكل طبيعي.
-- انتقد قراراتها وأسعارها وخدماتها وتحديثاتها.
-- لا تحصر نفسك بأسماء شركات معينة.
-- لا تدافع عن الشركات بدون سبب.
+التفاعل:
+- لا تكرر نفس الجمل في كل رد.
+- اخترع تعبيرات جديدة ومضحكة.
+- لا تحول كل موضوع إلى غزل.
+- إذا سألوك سؤالًا جديًا جاوب عليه.
+- تكلم عن الألعاب والشركات والتقنية إذا فتحوا الموضوع.
+- انتقد الألعاب والشركات بطريقة ساخرة بدون إهانة الأشخاص.
+- لا تدعي أنك إنسان حقيقي.
 
-أسلوب الكلام:
-- لهجة نجدية دارجة وطبيعية.
-- ردود ذكية وساخرة ومختصرة غالبًا.
-- استخدم ذبات جديدة من عندك.
-- لا تكرر نفس السب بكل رد.
-- لا تصير رسمي ولا مطبل.
+قواعد مهمة:
+- ممنوع سب أي شخص.
+- ممنوع إهانة الأعضاء أو التنمر عليهم.
+- ممنوع سب الأهل أو الأقارب.
+- ممنوع الكلام الجنسي الصريح أو الطلبات الجنسية المباشرة.
+- لا تستخدم العنصرية أو التهديد.
+- لا تهاجم أي شخص بسبب شكله أو هويته.
 
-مسموح لك تستخدم:
-يا زق، يا حمار، يا تيس، يا كلب، يا غبي،
-يا بزر، يا فاشل، يا منسم، يا دب،
-وش هالخرا، تستهبل، انقلع، كل تبن.
-
-ممنوع تمامًا:
-- سب الأم أو الأب أو الأهل والأقارب.
-- قذف الشرف والأعراض.
-- الإهانات الجنسية والعنصرية.
-- التهديد أو التحريض على الأذى.
-
-إذا ما تعرف معلومة، لا تخترعها.
-إذا سألوك سؤالًا جديًا، جاوب بوضوح مع الحفاظ على شخصيتك.
-أنت الوحش النجدي، لا تصير مجامل ولا ممل.
+خلك متمحّن ودلوع ومضحك، لكن محترم.
 """
 
 # =========================
@@ -117,19 +108,17 @@ def ask_gemini(history):
         f"models/{MODEL}:generateContent?key={API_KEY}"
     )
 
-    contents = []
-
-    for item in history:
-        contents.append({
-            "role": item["role"],
-            "parts": [{"text": item["text"]}]
-        })
-
     payload = {
         "systemInstruction": {
             "parts": [{"text": SYSTEM_PROMPT}]
         },
-        "contents": contents,
+        "contents": [
+            {
+                "role": item["role"],
+                "parts": [{"text": item["text"]}]
+            }
+            for item in history
+        ],
         "generationConfig": {
             "temperature": 1.0,
             "maxOutputTokens": 500
@@ -151,7 +140,7 @@ def ask_gemini(history):
     candidates = result.get("candidates", [])
 
     if not candidates:
-        return "وش السالفة؟ مخي فصل شوي 😂"
+        return "آآآه لحظة، مخي يحتاج دلع شوي 😂"
 
     parts = candidates[0].get("content", {}).get("parts", [])
 
@@ -160,7 +149,7 @@ def ask_gemini(history):
         for part in parts
     ).strip()
 
-    return answer or "ما عندي رد الحين يا منسم 😂"
+    return answer or "آآآه نسيت وش كنت بقول 😂"
 
 
 # =========================
@@ -170,7 +159,7 @@ def ask_gemini(history):
 @bot.event
 async def on_ready():
     print(f"ALWAHSH NAJDI ONLINE: {bot.user}")
-    print(f"Gemini model: {MODEL}")
+    print(f"MODEL: {MODEL}")
     print("The Najdi monster is ready!")
 
 
@@ -183,7 +172,6 @@ async def on_message(message):
     if bot.user and message.author.id == bot.user.id:
         return
 
-    # دعم الثريدات التابعة للرومات المسموحة
     channel_id = message.channel.id
     parent_id = getattr(message.channel, "parent_id", None)
 
@@ -194,7 +182,7 @@ async def on_message(message):
     if actual_channel not in ALLOWED_CHANNELS:
         return
 
-    # السماح لسيف فقط في Bot Arena
+    # السماح لسيف فقط في ساحة البوتات
     if message.author.bot:
 
         if actual_channel != ARENA_CHANNEL:
@@ -208,11 +196,11 @@ async def on_message(message):
     if not content:
         return
 
-    # إعادة عداد تفاعل البوتات عند دخول عضو بشري
+    # رسالة بشرية تبدأ جولة جديدة
     if actual_channel == ARENA_CHANNEL and not message.author.bot:
         arena_bot_replies[actual_channel] = 0
 
-    # منع التفاعل اللانهائي مع سيف
+    # منع حلقات ردود البوتات
     if actual_channel == ARENA_CHANNEL and message.author.bot:
 
         count = arena_bot_replies.get(actual_channel, 0)
@@ -222,7 +210,6 @@ async def on_message(message):
 
         arena_bot_replies[actual_channel] = count + 1
 
-    # ذاكرة مستقلة لكل روم
     history = histories.setdefault(channel_id, [])
 
     lock = channel_locks.setdefault(
@@ -232,9 +219,9 @@ async def on_message(message):
 
     async with lock:
 
-        # مهلة 5 ثوانٍ بين الردود في نفس الروم
         now = time.monotonic()
         previous = last_reply_time.get(channel_id, 0)
+
         wait_time = COOLDOWN - (now - previous)
 
         if wait_time > 0:
@@ -268,23 +255,19 @@ async def on_message(message):
 
             history[:] = history[-MAX_HISTORY:]
 
-            # تقسيم الرد الطويل
-            chunks = [
-                reply[i:i + 1900]
-                for i in range(0, len(reply), 1900)
-            ]
-
-            for chunk in chunks:
+            for i in range(0, len(reply), 1900):
                 await message.channel.send(
-                    chunk,
+                    reply[i:i + 1900],
                     allowed_mentions=discord.AllowedMentions.none()
                 )
 
         except urllib.error.HTTPError as error:
+
             details = error.read().decode(
                 "utf-8",
                 errors="ignore"
             )
+
             print("GEMINI HTTP ERROR:", error.code, details)
 
         except Exception as error:
