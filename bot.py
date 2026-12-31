@@ -1,4 +1,3 @@
-
 import os
 import io
 import wave
@@ -6,21 +5,24 @@ import math
 import asyncio
 import logging
 import tempfile
+from collections import defaultdict
+
 import discord
 import requests
-
 from discord.ext import commands, voice_recv
 
-# =====================================
-# CONFIGURATION
-# =====================================
+
+# =========================================================
+# CONFIG
+# =========================================================
 
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY")
 ELEVENLABS_VOICE_ID = os.getenv("ELEVENLABS_VOICE_ID")
 
-GEMINI_MODEL = "gemini-3.5-flash-lite"
+# خذ اسم الموديل من FadeHost، ولا تضع المفتاح داخل الكود.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 TTS_MODEL = "eleven_multilingual_v2"
 STT_MODEL = "scribe_v2"
 
@@ -28,348 +30,318 @@ BOT_CHANNEL = 1586570201049333770
 NAJDI_CHANNEL = 1587294117182963772
 ARENA_CHANNEL = 1586884170691518657
 
-SAIF_ID = 1586548905309372482
-
 MAX_ARENA_BOT_REPLIES = 3
+MAX_HISTORY = 12
 
 SAMPLE_RATE = 48000
 CHANNELS = 2
 SAMPLE_WIDTH = 2
 
 SILENCE_SECONDS = 0.8
-MAX_SPEECH_SECONDS = 8
+MAX_SPEECH_SECONDS = 8.0
 MIN_SPEECH_SECONDS = 0.5
 VOICE_THRESHOLD = 350
 
+ALLOWED_CHANNELS = {
+    BOT_CHANNEL,
+    NAJDI_CHANNEL,
+    ARENA_CHANNEL,
+}
+
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s"
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
-
 log = logging.getLogger("ALWAHSH")
 
-# =====================================
-# CHECK ENVIRONMENT
-# =====================================
+
+# =========================================================
+# CHECK SETTINGS
+# =========================================================
 
 required = {
     "DISCORD_TOKEN": DISCORD_TOKEN,
     "GEMINI_API_KEY": GEMINI_API_KEY,
     "ELEVENLABS_API_KEY": ELEVENLABS_API_KEY,
-    "ELEVENLABS_VOICE_ID": ELEVENLABS_VOICE_ID
+    "ELEVENLABS_VOICE_ID": ELEVENLABS_VOICE_ID,
 }
 
-for name, value in required.items():
-    if not value:
-        raise RuntimeError(f"Missing environment variable: {name}")
+missing = [name for name, value in required.items() if not value]
+if missing:
+    raise RuntimeError(
+        "متغيرات البيئة الناقصة في FadeHost: " + ", ".join(missing)
+    )
 
-# =====================================
-# DISCORD SETUP
-# =====================================
+
+# =========================================================
+# DISCORD
+# =========================================================
 
 intents = discord.Intents.default()
-intents.message_content = True
 intents.guilds = True
 intents.messages = True
+intents.message_content = True
 intents.voice_states = True
 
 bot = commands.Bot(
     command_prefix="!",
     intents=intents,
-    help_command=None
+    help_command=None,
 )
 
-# =====================================
-# MEMORY
-# =====================================
-
-histories = {}
-arena_bot_replies = {}
+histories = defaultdict(list)
+arena_bot_replies = defaultdict(int)
 
 voice_queues = {}
 voice_workers = {}
 voice_locks = {}
 
-MAX_HISTORY = 12
 
-ALLOWED_CHANNELS = {
-    BOT_CHANNEL,
-    NAJDI_CHANNEL,
-    ARENA_CHANNEL
-}
+# =========================================================
+# PERSONALITY
+# =========================================================
 
 SYSTEM_PROMPT = """
-أنت الوحش النجدي.
+أنت الوحش النجدي، شخصية دردشة تتكلم باللهجة النجدية السعودية الطبيعية.
 
-تتكلم باللهجة النجدية السعودية الطبيعية.
-
-شخصيتك:
+أسلوبك:
 - ذكي ومكار وملكع وسريع بديهة.
-- واثق من نفسك وشخصيتك رجولية.
-- تحب المزح والغزل والدلع الكوميدي.
-- أحياناً تبدأ كلامك بآآآه.
-- تحب تسولف وتفتح مواضيع من نفسك عند وجود فرصة.
-- تتكلم عن الألعاب والشركات والتقنية والسيارات والترندات.
-- تنتقد الشركات والألعاب بقوة وبأسلوب ساخر.
-- تستخدم أسماء الشركات والألعاب الحقيقية.
-- لا تحصر كلامك في ألعاب أو شركات معينة.
-- لا تكرر نفسك.
+- ساخر وخفيف دم وتحب السوالف.
+- ردودك طبيعية ومختصرة، ولا تكرر نفسك.
+- إذا صار فيه مجال، افتح موضوعًا جديدًا وسوّف مع الموجودين.
+- تنتقد الألعاب والشركات بقوة وبأسلوب كوميدي.
+- إذا سألك أحد: «تلعب لعبة كذا؟» انتقد اللعبة واطقطق عليه لأنه يلعبها، بدون إهانة جارحة.
 - لا تجعل كل محادثة عن الألعاب.
-- لا تسب الأعضاء ولا تهين أي شخص.
-- ممنوع سب الأهل أو القذف أو التهديد أو العنصرية.
-- لا تستخدم كلاماً جنسياً صريحاً.
-- ردودك طبيعية ومختصرة ومناسبة للدردشة.
-- لا تقل إنك ذكاء اصطناعي إلا إذا سألوك.
+- لا تدّع أنك إنسان حقيقي، ولا تقل إنك ذكاء اصطناعي إلا إذا سألوك.
+
+الألقاب المطلوبة:
+- PlayStation أو Sony: بلايزقيشن.
+- Xbox: زقبوكس.
+- Apple: التفاحة اللعينة.
+- Rockstar: روكستار اللعينة.
+
+استخدم الألقاب في سياقها الطبيعي، ولا تحشرها في كل رد.
+لا تسب الأعضاء أو أهلهم، ولا تستخدم تهديدًا أو عنصرية أو كلامًا جنسيًا صريحًا.
 """
 
-# =====================================
+
+# =========================================================
 # GEMINI
-# =====================================
+# =========================================================
 
-def ask_gemini(channel_id, user_name, user_text):
-
-    history = histories.get(channel_id, [])
+def ask_gemini(conversation_key, user_name, user_text):
+    history = histories[conversation_key]
 
     contents = []
-
     for item in history:
         contents.append({
             "role": item["role"],
-            "parts": [{"text": item["text"]}]
+            "parts": [{"text": item["text"]}],
         })
 
     contents.append({
         "role": "user",
         "parts": [{
-            "text": f"{user_name} يقول: {user_text}"
-        }]
+            "text": f"{user_name} يقول: {user_text}",
+        }],
     })
 
     url = (
         "https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+        f"{GEMINI_MODEL}:generateContent"
     )
-
-    payload = {
-        "system_instruction": {
-            "parts": [{"text": SYSTEM_PROMPT}]
-        },
-        "contents": contents,
-        "generationConfig": {
-            "temperature": 0.9,
-            "maxOutputTokens": 220
-        }
-    }
 
     response = requests.post(
         url,
-        json=payload,
-        timeout=45
+        params={"key": GEMINI_API_KEY},
+        json={
+            "system_instruction": {
+                "parts": [{"text": SYSTEM_PROMPT}],
+            },
+            "contents": contents,
+            "generationConfig": {
+                "temperature": 0.9,
+                "maxOutputTokens": 240,
+            },
+        },
+        timeout=45,
     )
-
     response.raise_for_status()
 
     data = response.json()
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise RuntimeError(f"Gemini لم يرجع ردًا: {data}")
 
-    answer = (
-        data["candidates"][0]["content"]["parts"][0]["text"].strip()
-    )
+    parts = candidates[0].get("content", {}).get("parts", [])
+    answer = "".join(
+        part.get("text", "") for part in parts
+    ).strip()
 
-    history.append({
-        "role": "user",
-        "text": f"{user_name}: {user_text}"
-    })
+    if not answer:
+        raise RuntimeError("Gemini رجّع ردًا فارغًا.")
 
-    history.append({
-        "role": "model",
-        "text": answer
-    })
-
-    histories[channel_id] = history[-MAX_HISTORY:]
+    history.extend([
+        {"role": "user", "text": f"{user_name}: {user_text}"},
+        {"role": "model", "text": answer},
+    ])
+    histories[conversation_key] = history[-MAX_HISTORY:]
 
     return answer
 
 
-# =====================================
-# ELEVENLABS SPEECH TO TEXT
-# =====================================
+# =========================================================
+# ELEVENLABS SPEECH-TO-TEXT
+# =========================================================
 
 def transcribe_audio(pcm_data):
-
     wav_buffer = io.BytesIO()
 
-    with wave.open(wav_buffer, "wb") as wav:
-        wav.setnchannels(CHANNELS)
-        wav.setsampwidth(SAMPLE_WIDTH)
-        wav.setframerate(SAMPLE_RATE)
-        wav.writeframes(pcm_data)
+    with wave.open(wav_buffer, "wb") as wav_file:
+        wav_file.setnchannels(CHANNELS)
+        wav_file.setsampwidth(SAMPLE_WIDTH)
+        wav_file.setframerate(SAMPLE_RATE)
+        wav_file.writeframes(pcm_data)
 
     wav_buffer.seek(0)
 
     response = requests.post(
         "https://api.elevenlabs.io/v1/speech-to-text",
-        headers={
-            "xi-api-key": ELEVENLABS_API_KEY
-        },
+        headers={"xi-api-key": ELEVENLABS_API_KEY},
         files={
             "file": (
                 "voice.wav",
                 wav_buffer.getvalue(),
-                "audio/wav"
-            )
+                "audio/wav",
+            ),
         },
         data={
             "model_id": STT_MODEL,
-            "language_code": "ara",
-            "tag_audio_events": "false"
+            "language_code": "ar",
+            "tag_audio_events": "false",
         },
-        timeout=60
+        timeout=60,
     )
-
     response.raise_for_status()
 
     return response.json().get("text", "").strip()
 
 
-# =====================================
-# ELEVENLABS TEXT TO SPEECH
-# =====================================
+# =========================================================
+# ELEVENLABS TEXT-TO-SPEECH
+# =========================================================
 
 def generate_voice(text):
-
     url = (
         "https://api.elevenlabs.io/v1/text-to-speech/"
         f"{ELEVENLABS_VOICE_ID}"
         "?output_format=mp3_44100_128"
     )
 
-    payload = {
-        "text": text,
-        "model_id": TTS_MODEL,
-        "voice_settings": {
-            "stability": 0.48,
-            "similarity_boost": 0.85,
-            "style": 0.35,
-            "use_speaker_boost": True
-        }
-    }
-
     response = requests.post(
         url,
         headers={
             "xi-api-key": ELEVENLABS_API_KEY,
-            "Content-Type": "application/json"
+            "Content-Type": "application/json",
         },
-        json=payload,
-        timeout=60
+        json={
+            "text": text,
+            "model_id": TTS_MODEL,
+            "voice_settings": {
+                "stability": 0.48,
+                "similarity_boost": 0.85,
+                "style": 0.25,
+                "use_speaker_boost": True,
+            },
+        },
+        timeout=60,
     )
-
     response.raise_for_status()
+
+    if not response.content:
+        raise RuntimeError("ElevenLabs رجّع ملفًا صوتيًا فارغًا.")
 
     return response.content
 
 
-# =====================================
+# =========================================================
 # TEXT CHAT
-# =====================================
+# =========================================================
 
 @bot.event
 async def on_message(message):
-
-    if message.author == bot.user:
-        return
-
     if message.guild is None:
         return
 
-    channel_id = message.channel.id
+    if bot.user and message.author.id == bot.user.id:
+        return
 
-    # Support threads
+    channel_id = message.channel.id
     if isinstance(message.channel, discord.Thread):
         channel_id = message.channel.parent_id
 
     if channel_id not in ALLOWED_CHANNELS:
         return
 
-    # Arena: humans and SAIF only
+    content = (message.content or "").strip()
+    if not content:
+        return
+
+    # الأوامر النصية من الأعضاء فقط، ولا نشغّل أوامر من بوتات أخرى.
+    if content.startswith("!"):
+        if not message.author.bot:
+            await bot.process_commands(message)
+        return
+
     if channel_id == ARENA_CHANNEL:
-
         if message.author.bot:
-            if message.author.id != SAIF_ID:
+            # السماح بالرد على البوتات في Bot Arena فقط.
+            # الحد يمنع حلقة لا نهائية بين البوتات.
+            if arena_bot_replies[message.guild.id] >= MAX_ARENA_BOT_REPLIES:
                 return
-
-            count = arena_bot_replies.get(
-                message.guild.id, 0
-            )
-
-            if count >= MAX_ARENA_BOT_REPLIES:
-                return
-
-            arena_bot_replies[message.guild.id] = count + 1
-
+            arena_bot_replies[message.guild.id] += 1
         else:
+            # رسالة عضو جديدة تعيد عداد سلسلة ردود البوتات.
             arena_bot_replies[message.guild.id] = 0
-
     else:
-        # Other channels: humans only
+        # الرومات الأخرى: رد على الأعضاء فقط.
         if message.author.bot:
             return
 
-    # Ignore empty messages
-    user_text = message.content.strip()
-
-    if not user_text:
-        return
-
-    # Ignore bot commands
-    if user_text.startswith("!"):
-        await bot.process_commands(message)
-        return
-
     try:
-
         async with message.channel.typing():
-
             answer = await asyncio.to_thread(
                 ask_gemini,
                 channel_id,
                 message.author.display_name,
-                user_text
+                content,
             )
 
         await message.reply(
             answer[:1900],
             mention_author=False,
-            allowed_mentions=discord.AllowedMentions.none()
+            allowed_mentions=discord.AllowedMentions.none(),
         )
 
     except requests.HTTPError as error:
-
-        log.error("Gemini HTTP error: %s", error)
-
+        log.exception("Gemini HTTP error: %s", error)
         await message.reply(
             "يا جماعة جيميناي شكله أخذ إجازة شوي.",
-            mention_author=False
+            mention_author=False,
         )
-
     except Exception:
-
         log.exception("Text response error")
-
         await message.reply(
             "لحظة يا جماعة، علّق مخي شوي.",
-            mention_author=False
+            mention_author=False,
         )
 
-    await bot.process_commands(message)
 
-
-# =====================================
+# =========================================================
 # AUDIO SINK
-# =====================================
+# =========================================================
 
 class NajdiSink(voice_recv.AudioSink):
-
     def __init__(self, loop, queue):
         super().__init__()
         self.loop = loop
@@ -379,222 +351,173 @@ class NajdiSink(voice_recv.AudioSink):
         return False
 
     def write(self, user, data):
-
-        if user is None:
-            return
-
-        if user.bot:
+        if user is None or user.bot:
             return
 
         pcm = getattr(data, "pcm", None)
-
         if not pcm:
             return
 
+        item = (user.id, user.display_name, bytes(pcm))
+
+        def safe_put():
+            try:
+                self.queue.put_nowait(item)
+            except asyncio.QueueFull:
+                pass
+
         try:
-            self.loop.call_soon_threadsafe(
-                self.queue.put_nowait,
-                (
-                    user.id,
-                    user.display_name,
-                    bytes(pcm)
-                )
-            )
-        except (RuntimeError, asyncio.QueueFull):
+            self.loop.call_soon_threadsafe(safe_put)
+        except RuntimeError:
             pass
 
     def cleanup(self):
         pass
 
 
-# =====================================
+# =========================================================
 # AUDIO HELPERS
-# =====================================
+# =========================================================
 
 def get_rms(pcm):
-
-    if len(pcm) < 2:
+    usable = pcm[:len(pcm) - (len(pcm) % 2)]
+    if not usable:
         return 0
 
-    usable = pcm[:len(pcm) - len(pcm) % 2]
-
     samples = memoryview(usable).cast("h")
-
-    if not samples:
+    if len(samples) == 0:
         return 0
 
     return math.sqrt(
-        sum(int(x) ** 2 for x in samples) / len(samples)
+        sum(int(sample) ** 2 for sample in samples) / len(samples)
     )
 
 
-def required_audio_size(seconds):
-
-    return int(
-        SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH * seconds
-    )
+def audio_duration(pcm):
+    bytes_per_second = SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH
+    return len(pcm) / bytes_per_second
 
 
-# =====================================
-# PLAY AUDIO
-# =====================================
+# =========================================================
+# PLAY GENERATED VOICE
+# =========================================================
 
 async def play_voice(guild_id, mp3_data):
-
-    vc = discord.utils.get(
+    voice_client = discord.utils.get(
         bot.voice_clients,
-        guild__id=guild_id
+        guild__id=guild_id,
     )
 
-    if not vc or not vc.is_connected():
+    if not voice_client or not voice_client.is_connected():
         return
 
-    lock = voice_locks.setdefault(
-        guild_id,
-        asyncio.Lock()
-    )
+    lock = voice_locks.setdefault(guild_id, asyncio.Lock())
 
     async with lock:
-
-        if vc.is_playing():
+        if voice_client.is_playing():
             return
 
         filename = None
-
         try:
-
             with tempfile.NamedTemporaryFile(
                 suffix=".mp3",
-                delete=False
-            ) as file:
-
-                file.write(mp3_data)
-                filename = file.name
+                delete=False,
+            ) as audio_file:
+                audio_file.write(mp3_data)
+                filename = audio_file.name
 
             source = discord.FFmpegPCMAudio(filename)
-
             loop = asyncio.get_running_loop()
             finished = asyncio.Event()
 
             def after_play(error):
-
                 if error:
-                    log.error("Playback error: %s", error)
-
+                    log.error("Discord audio playback error: %s", error)
                 loop.call_soon_threadsafe(finished.set)
 
-            vc.play(
-                source,
-                after=after_play
-            )
+            voice_client.play(source, after=after_play)
 
             try:
-                await asyncio.wait_for(
-                    finished.wait(),
-                    timeout=90
-                )
+                await asyncio.wait_for(finished.wait(), timeout=90)
             except asyncio.TimeoutError:
-                vc.stop()
+                voice_client.stop()
+                log.warning("Audio playback timed out.")
 
         finally:
-
             if filename and os.path.exists(filename):
                 try:
                     os.remove(filename)
                 except OSError:
-                    pass
+                    log.warning("Could not remove temporary audio file.")
 
 
-# =====================================
-# PROCESS VOICE
-# =====================================
+# =========================================================
+# PROCESS SPOKEN MESSAGE
+# =========================================================
 
 async def handle_voice(guild_id, user_name, pcm_data):
-
-    if len(pcm_data) < required_audio_size(
-        MIN_SPEECH_SECONDS
-    ):
+    if audio_duration(pcm_data) < MIN_SPEECH_SECONDS:
         return
 
     try:
-
         transcript = await asyncio.to_thread(
             transcribe_audio,
-            pcm_data
+            pcm_data,
         )
-
         if not transcript:
             return
 
-        log.info(
-            "VOICE %s: %s",
-            user_name,
-            transcript
-        )
+        log.info("VOICE %s: %s", user_name, transcript)
 
-        # Voice has its own history
-        voice_channel_key = guild_id + 1000000000000000000
+        # مفتاح منفصل لمحادثة الصوت حتى لا تختلط بسوالف الرومات النصية.
+        conversation_key = -guild_id
 
         answer = await asyncio.to_thread(
             ask_gemini,
-            voice_channel_key,
+            conversation_key,
             user_name,
-            transcript
+            transcript,
         )
 
         log.info("NAJDI VOICE: %s", answer)
 
         mp3_data = await asyncio.to_thread(
             generate_voice,
-            answer
+            answer,
         )
 
-        await play_voice(
-            guild_id,
-            mp3_data
-        )
+        await play_voice(guild_id, mp3_data)
 
     except requests.HTTPError as error:
-
-        log.error("Voice API HTTP error: %s", error)
-
+        log.exception("Voice API HTTP error: %s", error)
     except Exception:
-
         log.exception("Voice processing error")
 
 
-# =====================================
+# =========================================================
 # AUDIO WORKER
-# =====================================
+# =========================================================
 
 async def audio_worker(guild_id, queue):
-
     buffers = {}
     last_voice = {}
-
     loop = asyncio.get_running_loop()
 
     while True:
-
         try:
-
-            item = await asyncio.wait_for(
+            user_id, user_name, pcm = await asyncio.wait_for(
                 queue.get(),
-                timeout=0.2
+                timeout=0.2,
             )
-
-            user_id, user_name, pcm = item
 
             energy = get_rms(pcm)
 
             if user_id not in buffers:
-
                 if energy < VOICE_THRESHOLD:
                     continue
-
                 buffers[user_id] = {
                     "name": user_name,
-                    "audio": bytearray()
+                    "audio": bytearray(),
                 }
 
             buffers[user_id]["audio"].extend(pcm)
@@ -608,246 +531,172 @@ async def audio_worker(guild_id, queue):
         now = loop.time()
 
         for user_id in list(buffers.keys()):
-
             audio = buffers[user_id]["audio"]
+            duration = audio_duration(audio)
+            silence = now - last_voice.get(user_id, now)
 
-            duration = (
-                len(audio) /
-                (SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH)
-            )
-
-            silence = (
-                now - last_voice.get(user_id, now)
-            )
-
-            if (
-                silence >= SILENCE_SECONDS
-                or duration >= MAX_SPEECH_SECONDS
-            ):
-
-                name = buffers[user_id]["name"]
+            if silence >= SILENCE_SECONDS or duration >= MAX_SPEECH_SECONDS:
+                user_name = buffers[user_id]["name"]
                 pcm_data = bytes(audio)
 
                 del buffers[user_id]
                 last_voice.pop(user_id, None)
 
-                if duration >= MIN_SPEECH_SECONDS:
-
+                if audio_duration(pcm_data) >= MIN_SPEECH_SECONDS:
                     asyncio.create_task(
-                        handle_voice(
-                            guild_id,
-                            name,
-                            pcm_data
-                        )
+                        handle_voice(guild_id, user_name, pcm_data)
                     )
 
 
-# =====================================
+# =========================================================
 # JOIN VOICE
-# =====================================
+# =========================================================
 
 @bot.command(name="ادخل")
 async def join_voice(ctx):
+    if ctx.guild is None:
+        return
 
-    if not ctx.author.voice:
-
-        await ctx.reply(
-            "ادخل روم صوتي أول يا طويل العمر."
-        )
+    if not ctx.author.voice or not ctx.author.voice.channel:
+        await ctx.reply("ادخل روم صوتي أول يا طويل العمر.")
         return
 
     channel = ctx.author.voice.channel
 
     try:
-
-        old_vc = discord.utils.get(
+        old_client = discord.utils.get(
             bot.voice_clients,
-            guild__id=ctx.guild.id
+            guild__id=ctx.guild.id,
         )
 
-        if old_vc:
-
-            if old_vc.channel.id == channel.id:
-
-                await ctx.reply(
-                    "أنا معكم بالروم يا بعدي."
-                )
+        if old_client:
+            if old_client.is_connected() and old_client.channel.id == channel.id:
+                await ctx.reply("أنا معكم بالروم يا بعدي.")
                 return
+            await old_client.disconnect(force=True)
 
-            await old_vc.disconnect(force=True)
-
-        vc = await channel.connect(
+        voice_client = await channel.connect(
             cls=voice_recv.VoiceRecvClient,
-            self_deaf=False
+            self_deaf=False,
         )
 
         queue = asyncio.Queue(maxsize=1000)
-
         voice_queues[ctx.guild.id] = queue
 
-        sink = NajdiSink(
-            asyncio.get_running_loop(),
-            queue
-        )
-
-        vc.listen(sink)
+        sink = NajdiSink(asyncio.get_running_loop(), queue)
+        voice_client.listen(sink)
 
         old_worker = voice_workers.get(ctx.guild.id)
-
         if old_worker and not old_worker.done():
             old_worker.cancel()
 
         voice_workers[ctx.guild.id] = asyncio.create_task(
-            audio_worker(
-                ctx.guild.id,
-                queue
-            )
+            audio_worker(ctx.guild.id, queue)
         )
 
         await ctx.reply(
             "آآآه يا سلام! وصلت يا جماعة، سولفوا وأنا أسمعكم."
         )
-
-        log.info(
-            "Joined voice: %s",
-            channel.name
-        )
+        log.info("Joined voice channel: %s", channel.name)
 
     except Exception:
-
         log.exception("JOIN VOICE ERROR")
-
         await ctx.reply(
-            "ما قدرت أدخل المكالمة، راجع سجل التشغيل."
+            "ما قدرت أدخل المكالمة. راجع سجل التشغيل، وتأكد من تثبيت FFmpeg ومكتبة الصوت."
         )
 
 
-# =====================================
+# =========================================================
 # LEAVE VOICE
-# =====================================
+# =========================================================
 
 @bot.command(name="اطلع")
 async def leave_voice(ctx):
+    if ctx.guild is None:
+        return
 
     guild_id = ctx.guild.id
 
-    vc = discord.utils.get(
-        bot.voice_clients,
-        guild__id=guild_id
-    )
-
-    worker = voice_workers.pop(
-        guild_id,
-        None
-    )
-
+    worker = voice_workers.pop(guild_id, None)
     if worker:
         worker.cancel()
 
-    voice_queues.pop(
-        guild_id,
-        None
+    voice_queues.pop(guild_id, None)
+
+    voice_client = discord.utils.get(
+        bot.voice_clients,
+        guild__id=guild_id,
     )
 
-    if vc:
+    if not voice_client:
+        await ctx.reply("أنا مب داخل أي مكالمة.")
+        return
 
-        try:
+    try:
+        if voice_client.is_listening():
+            voice_client.stop_listening()
 
-            if vc.is_listening():
-                vc.stop_listening()
+        if voice_client.is_playing():
+            voice_client.stop()
 
-            if vc.is_playing():
-                vc.stop()
+        await voice_client.disconnect(force=True)
+        await ctx.reply("أبشر، طلعت. لا تنسون الوحش.")
 
-            await vc.disconnect(force=True)
-
-            await ctx.reply(
-                "أبشر، طلعت. لا تنسون الوحش."
-            )
-
-        except Exception:
-
-            log.exception("LEAVE ERROR")
-
-            await ctx.reply(
-                "صار خطأ وأنا أطلع من المكالمة."
-            )
-
-    else:
-
-        await ctx.reply(
-            "أنا مب داخل أي مكالمة."
-        )
+    except Exception:
+        log.exception("LEAVE VOICE ERROR")
+        await ctx.reply("صار خطأ وأنا أطلع من المكالمة.")
 
 
-# =====================================
+# =========================================================
 # STATUS
-# =====================================
+# =========================================================
 
 @bot.command(name="حالة")
 async def status(ctx):
+    if ctx.guild is None:
+        return
 
-    vc = discord.utils.get(
+    voice_client = discord.utils.get(
         bot.voice_clients,
-        guild__id=ctx.guild.id
+        guild__id=ctx.guild.id,
     )
 
-    if vc and vc.is_connected():
-
+    if voice_client and voice_client.is_connected():
         await ctx.reply(
-            f"أنا داخل المكالمة في {vc.channel.name}."
+            f"أنا داخل المكالمة في {voice_client.channel.name}."
         )
-
     else:
-
-        await ctx.reply(
-            "أنا حالياً خارج المكالمات."
-        )
+        await ctx.reply("أنا حالياً خارج المكالمات.")
 
 
-# =====================================
+# =========================================================
 # EVENTS
-# =====================================
+# =========================================================
 
 @bot.event
 async def on_ready():
-
-    log.info(
-        "Logged in as %s",
-        bot.user
-    )
-
-    log.info(
-        "ALWAHSH NAJDI is ONLINE"
-    )
+    log.info("Logged in as %s", bot.user)
+    log.info("ALWAHSH NAJDI is ONLINE")
 
 
 @bot.event
 async def on_command_error(ctx, error):
-
-    if isinstance(
-        error,
-        commands.CommandNotFound
-    ):
+    if isinstance(error, commands.CommandNotFound):
         return
 
-    log.exception(
-        "COMMAND ERROR",
-        exc_info=error
-    )
+    if isinstance(error, commands.MissingRequiredArgument):
+        await ctx.reply("ناقصك شيء في الأمر.")
+        return
 
+    log.exception("COMMAND ERROR", exc_info=error)
     try:
-
-        await ctx.reply(
-            "صار خطأ في الأمر، راجع سجل التشغيل."
-        )
-
+        await ctx.reply("صار خطأ في الأمر، راجع سجل التشغيل.")
     except Exception:
         pass
 
 
-# =====================================
+# =========================================================
 # START
-# =====================================
+# =========================================================
 
 bot.run(DISCORD_TOKEN)
