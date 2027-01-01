@@ -5,17 +5,17 @@ import wave
 import math
 import asyncio
 import logging
-import tempfile
 from collections import defaultdict
 
 import discord
 import requests
+import miniaudio
 import voice_recv_dave
+
 from discord.ext import commands, voice_recv
 
-# تفعيل إصلاح استقبال صوت Discord DAVE
+# تفعيل إصلاح استقبال DAVE
 voice_recv_dave.install()
-
 
 # =========================================================
 # CONFIG
@@ -52,15 +52,19 @@ ALLOWED_CHANNELS = {
     ARENA_CHANNEL,
 }
 
+# =========================================================
+# LOGGING
+# =========================================================
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
+
 log = logging.getLogger("ALWAHSH")
 
-
 # =========================================================
-# CHECK SETTINGS
+# CHECK ENVIRONMENT
 # =========================================================
 
 required = {
@@ -71,11 +75,11 @@ required = {
 }
 
 missing = [name for name, value in required.items() if not value]
+
 if missing:
     raise RuntimeError(
-        "متغيرات البيئة الناقصة في FadeHost: " + ", ".join(missing)
+        "متغيرات البيئة الناقصة: " + ", ".join(missing)
     )
-
 
 # =========================================================
 # DISCORD
@@ -100,7 +104,6 @@ voice_queues = {}
 voice_workers = {}
 voice_locks = {}
 
-
 # =========================================================
 # PERSONALITY
 # =========================================================
@@ -111,23 +114,22 @@ SYSTEM_PROMPT = """
 أسلوبك:
 - ذكي ومكار وملكع وسريع بديهة.
 - ساخر وخفيف دم وتحب السوالف.
-- ردودك طبيعية ومختصرة، ولا تكرر نفسك.
-- إذا صار فيه مجال، افتح موضوعًا جديدًا وسوّف مع الموجودين.
+- ردودك طبيعية ومختصرة ولا تكرر نفسك.
+- إذا صار فيه مجال افتح موضوع جديد.
 - تنتقد الألعاب والشركات بقوة وبأسلوب كوميدي.
-- إذا سألك أحد: «تلعب لعبة كذا؟» انتقد اللعبة واطقطق عليه لأنه يلعبها، بدون إهانة جارحة.
+- إذا سألك أحد تلعب لعبة كذا؟ انتقد اللعبة واطقطق عليه.
 - لا تجعل كل محادثة عن الألعاب.
-- لا تدّع أنك إنسان حقيقي، ولا تقل إنك ذكاء اصطناعي إلا إذا سألوك.
+- لا تدّع أنك إنسان حقيقي.
+- لا تسب الأعضاء أو أهلهم ولا تستخدم تهديدًا أو عنصرية.
 
-الألقاب المطلوبة:
+الألقاب:
 - PlayStation أو Sony: بلايزقيشن.
 - Xbox: زقبوكس.
 - Apple: التفاحة اللعينة.
 - Rockstar: روكستار اللعينة.
 
-استخدم الألقاب في سياقها الطبيعي، ولا تحشرها في كل رد.
-لا تسب الأعضاء أو أهلهم، ولا تستخدم تهديدًا أو عنصرية أو كلامًا جنسيًا صريحًا.
+استخدم الألقاب في سياقها الطبيعي.
 """
-
 
 # =========================================================
 # GEMINI
@@ -198,9 +200,8 @@ def ask_gemini(conversation_key, user_name, user_text):
 
     return answer
 
-
 # =========================================================
-# ELEVENLABS SPEECH-TO-TEXT
+# ELEVENLABS SPEECH TO TEXT
 # =========================================================
 
 def transcribe_audio(pcm_data):
@@ -216,7 +217,9 @@ def transcribe_audio(pcm_data):
 
     response = requests.post(
         "https://api.elevenlabs.io/v1/speech-to-text",
-        headers={"xi-api-key": ELEVENLABS_API_KEY},
+        headers={
+            "xi-api-key": ELEVENLABS_API_KEY,
+        },
         files={
             "file": (
                 "voice.wav",
@@ -236,9 +239,8 @@ def transcribe_audio(pcm_data):
 
     return response.json().get("text", "").strip()
 
-
 # =========================================================
-# ELEVENLABS TEXT-TO-SPEECH
+# ELEVENLABS TEXT TO SPEECH
 # =========================================================
 
 def generate_voice(text):
@@ -270,10 +272,28 @@ def generate_voice(text):
     response.raise_for_status()
 
     if not response.content:
-        raise RuntimeError("ElevenLabs رجّع ملفًا صوتيًا فارغًا.")
+        raise RuntimeError("ElevenLabs رجّع صوتًا فارغًا.")
 
     return response.content
 
+# =========================================================
+# DECODE MP3 WITHOUT FFMPEG
+# =========================================================
+
+def decode_mp3_to_pcm(mp3_data):
+    decoded = miniaudio.decode(
+        mp3_data,
+        output_format=miniaudio.SampleFormat.SIGNED16,
+        nchannels=2,
+        sample_rate=48000,
+    )
+
+    pcm_data = decoded.samples.tobytes()
+
+    if not pcm_data:
+        raise RuntimeError("فشل تحويل MP3 إلى PCM.")
+
+    return pcm_data
 
 # =========================================================
 # TEXT CHAT
@@ -307,15 +327,17 @@ async def on_message(message):
 
     if channel_id == ARENA_CHANNEL:
         if message.author.bot:
-            if arena_bot_replies[message.guild.id] >= MAX_ARENA_BOT_REPLIES:
+            if (
+                arena_bot_replies[message.guild.id]
+                >= MAX_ARENA_BOT_REPLIES
+            ):
                 return
 
             arena_bot_replies[message.guild.id] += 1
         else:
             arena_bot_replies[message.guild.id] = 0
-    else:
-        if message.author.bot:
-            return
+    elif message.author.bot:
+        return
 
     try:
         async with message.channel.typing():
@@ -332,8 +354,8 @@ async def on_message(message):
             allowed_mentions=discord.AllowedMentions.none(),
         )
 
-    except requests.HTTPError as error:
-        log.exception("Gemini HTTP error: %s", error)
+    except requests.HTTPError:
+        log.exception("Gemini HTTP error")
 
         await message.reply(
             "يا جماعة جيميناي شكله أخذ إجازة شوي.",
@@ -347,7 +369,6 @@ async def on_message(message):
             "لحظة يا جماعة، علّق مخي شوي.",
             mention_author=False,
         )
-
 
 # =========================================================
 # AUDIO SINK
@@ -392,7 +413,6 @@ class NajdiSink(voice_recv.AudioSink):
     def cleanup(self):
         pass
 
-
 # =========================================================
 # AUDIO HELPERS
 # =========================================================
@@ -417,9 +437,8 @@ def audio_duration(pcm):
     bytes_per_second = SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH
     return len(pcm) / bytes_per_second
 
-
 # =========================================================
-# PLAY GENERATED VOICE
+# PLAY VOICE WITHOUT FFMPEG
 # =========================================================
 
 async def play_voice(guild_id, mp3_data):
@@ -431,57 +450,54 @@ async def play_voice(guild_id, mp3_data):
     if not voice_client or not voice_client.is_connected():
         return
 
-    lock = voice_locks.setdefault(guild_id, asyncio.Lock())
+    if not discord.opus.is_loaded():
+        raise RuntimeError(
+            "libopus غير متوفر في بيئة التشغيل."
+        )
+
+    lock = voice_locks.setdefault(
+        guild_id,
+        asyncio.Lock(),
+    )
 
     async with lock:
         if voice_client.is_playing():
             return
 
-        filename = None
+        pcm_data = await asyncio.to_thread(
+            decode_mp3_to_pcm,
+            mp3_data,
+        )
+
+        source = discord.PCMAudio(
+            io.BytesIO(pcm_data)
+        )
+
+        loop = asyncio.get_running_loop()
+        finished = asyncio.Event()
+
+        def after_play(error):
+            if error:
+                log.error(
+                    "Discord playback error: %s",
+                    error,
+                )
+
+            loop.call_soon_threadsafe(finished.set)
+
+        voice_client.play(
+            source,
+            after=after_play,
+        )
 
         try:
-            with tempfile.NamedTemporaryFile(
-                suffix=".mp3",
-                delete=False,
-            ) as audio_file:
-                audio_file.write(mp3_data)
-                filename = audio_file.name
-
-            source = discord.FFmpegPCMAudio(filename)
-
-            loop = asyncio.get_running_loop()
-            finished = asyncio.Event()
-
-            def after_play(error):
-                if error:
-                    log.error(
-                        "Discord audio playback error: %s",
-                        error,
-                    )
-
-                loop.call_soon_threadsafe(finished.set)
-
-            voice_client.play(
-                source,
-                after=after_play,
+            await asyncio.wait_for(
+                finished.wait(),
+                timeout=90,
             )
-
-            try:
-                await asyncio.wait_for(
-                    finished.wait(),
-                    timeout=90,
-                )
-            except asyncio.TimeoutError:
-                voice_client.stop()
-                log.warning("Audio playback timed out.")
-
-        finally:
-            if filename and os.path.exists(filename):
-                try:
-                    os.remove(filename)
-                except OSError:
-                    log.warning("Could not remove temporary audio file.")
-
+        except asyncio.TimeoutError:
+            voice_client.stop()
+            log.warning("Audio playback timed out.")
 
 # =========================================================
 # PROCESS SPOKEN MESSAGE
@@ -527,12 +543,11 @@ async def handle_voice(guild_id, user_name, pcm_data):
             mp3_data,
         )
 
-    except requests.HTTPError as error:
-        log.exception("Voice API HTTP error: %s", error)
+    except requests.HTTPError:
+        log.exception("Voice API HTTP error")
 
     except Exception:
         log.exception("Voice processing error")
-
 
 # =========================================================
 # AUDIO WORKER
@@ -601,7 +616,6 @@ async def audio_worker(guild_id, queue):
                         )
                     )
 
-
 # =========================================================
 # JOIN VOICE
 # =========================================================
@@ -650,8 +664,7 @@ async def join_voice(ctx):
             queue,
         )
 
-        # استخدام مستمع DAVE المصحح
-        voice_recv_dave.listen(
+        await voice_recv_dave.listen(
             voice_client,
             sink,
         )
@@ -681,9 +694,8 @@ async def join_voice(ctx):
         log.exception("JOIN VOICE ERROR")
 
         await ctx.reply(
-            "ما قدرت أدخل المكالمة. راجع سجل التشغيل، وتأكد من تثبيت FFmpeg ومكتبة الصوت."
+            "ما قدرت أدخل المكالمة. راجع سجل التشغيل."
         )
-
 
 # =========================================================
 # LEAVE VOICE
@@ -696,18 +708,12 @@ async def leave_voice(ctx):
 
     guild_id = ctx.guild.id
 
-    worker = voice_workers.pop(
-        guild_id,
-        None,
-    )
+    worker = voice_workers.pop(guild_id, None)
 
     if worker:
         worker.cancel()
 
-    voice_queues.pop(
-        guild_id,
-        None,
-    )
+    voice_queues.pop(guild_id, None)
 
     voice_client = discord.utils.get(
         bot.voice_clients,
@@ -740,7 +746,6 @@ async def leave_voice(ctx):
             "صار خطأ وأنا أطلع من المكالمة."
         )
 
-
 # =========================================================
 # STATUS
 # =========================================================
@@ -764,20 +769,18 @@ async def status(ctx):
             "أنا حالياً خارج المكالمات."
         )
 
-
 # =========================================================
 # EVENTS
 # =========================================================
 
 @bot.event
 async def on_ready():
-    log.info(
-        "Logged in as %s",
-        bot.user,
-    )
+    log.info("Logged in as %s", bot.user)
+    log.info("ALWAHSH NAJDI is ONLINE")
 
     log.info(
-        "ALWAHSH NAJDI is ONLINE"
+        "Opus loaded: %s",
+        discord.opus.is_loaded(),
     )
 
 
@@ -787,15 +790,10 @@ async def on_command_error(ctx, error):
         return
 
     if isinstance(error, commands.MissingRequiredArgument):
-        await ctx.reply(
-            "ناقصك شيء في الأمر."
-        )
+        await ctx.reply("ناقصك شيء في الأمر.")
         return
 
-    log.exception(
-        "COMMAND ERROR",
-        exc_info=error,
-    )
+    log.exception("COMMAND ERROR", exc_info=error)
 
     try:
         await ctx.reply(
@@ -803,7 +801,6 @@ async def on_command_error(ctx, error):
         )
     except Exception:
         pass
-
 
 # =========================================================
 # START
